@@ -1,0 +1,1674 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>元素騎士 物理ダメージ計算・逆算</title>
+    <style>
+      * { box-sizing: border-box; }
+
+      :root {
+        --bg: #f3f5f8;
+        --card: #ffffff;
+        --border: #dfe3ea;
+        --border-strong: #cfd6e1;
+        --text: #1f2733;
+        --muted: #667085;
+        --heading: #52627a;
+        --input-bg: #f7f8fa;
+        --blue: #2563eb;
+        --blue-dark: #1d4ed8;
+        --blue-soft: #eff6ff;
+        --error: #b42318;
+      }
+
+      html {
+        background: var(--bg);
+      }
+
+      body {
+        margin: 0;
+        padding: 28px 16px calc(36px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+        line-height: 1.5;
+      }
+
+      main {
+        width: min(100%, 560px);
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 0 0 18px;
+        font-size: 1.25rem;
+        line-height: 1.35;
+        letter-spacing: .01em;
+      }
+
+      .card {
+        margin: 0 0 18px;
+        padding: 18px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(16, 24, 40, .03);
+      }
+
+      h2 {
+        margin: 0 0 14px;
+        color: var(--heading);
+        font-size: .98rem;
+        line-height: 1.45;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 10px;
+      }
+
+      .field {
+        min-width: 0;
+      }
+
+      .field.full {
+        grid-column: 1 / -1;
+      }
+
+      label {
+        display: block;
+        margin: 0 0 5px;
+        color: var(--muted);
+        font-size: .78rem;
+        line-height: 1.35;
+      }
+
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+
+      input,
+      select {
+        width: 100%;
+        min-height: 42px;
+        padding: 8px 11px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--input-bg);
+        color: var(--text);
+        font-size: 1rem;
+      }
+
+      input:focus,
+      select:focus,
+      button:focus-visible {
+        outline: 3px solid rgba(37, 99, 235, .22);
+        outline-offset: 1px;
+        border-color: var(--blue);
+      }
+
+      .conditional[hidden] {
+        display: none;
+      }
+
+      .result {
+        margin: 18px 0 10px;
+        color: var(--blue);
+        font-size: 2.15rem;
+        font-weight: 800;
+        line-height: 1.15;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .rows {
+        margin-top: 8px;
+      }
+
+      .row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 7px 0;
+        border-bottom: 1px solid #e6eaf0;
+        font-size: .92rem;
+      }
+
+      .row dt {
+        color: #344054;
+      }
+
+      .row dd {
+        margin: 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .message {
+        min-height: 1.4em;
+        margin: 10px 0 0;
+        color: var(--error);
+        font-size: .85rem;
+      }
+
+      .message:empty {
+        min-height: 0;
+        margin-top: 0;
+      }
+
+      .reflect-button {
+        width: 100%;
+        min-height: 44px;
+        margin-top: 16px;
+        padding: 9px 14px;
+        border: 1px solid var(--blue);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--blue);
+        cursor: pointer;
+      }
+
+      .reflect-button:hover:not(:disabled) {
+        background: var(--blue-soft);
+      }
+
+      .reflect-button:disabled {
+        border-color: var(--border-strong);
+        color: #98a2b3;
+        cursor: not-allowed;
+      }
+
+      .note {
+        margin: 14px 0 0;
+        color: var(--muted);
+        font-size: .8rem;
+        line-height: 1.65;
+      }
+
+      .csv-status {
+        margin: -4px 0 14px;
+        color: var(--muted);
+        font-size: .82rem;
+      }
+
+      .skill-inputs {
+        margin-bottom: 18px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid #e6eaf0;
+      }
+
+      .input-group-label {
+        grid-column: 1 / -1;
+        margin: 6px 0 -4px;
+        color: var(--heading);
+        font-size: .85rem;
+        font-weight: 700;
+      }
+
+      .tabs-label {
+        margin: 0 0 7px;
+        color: var(--muted);
+        font-size: .78rem;
+      }
+
+      /* 職業タブ・スキルタブは1行の横スライド（横スクロール） */
+      .job-tabs,
+      .skill-tabs {
+        position: relative;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 8px;
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+        padding-bottom: 6px;
+      }
+
+      .job-tabs {
+        margin-bottom: 10px;
+      }
+
+      .job-tab {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        min-height: 40px;
+        padding: 8px 14px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: #fff;
+        color: #344054;
+        cursor: pointer;
+      }
+
+      .job-tab[aria-selected="true"] {
+        border-color: var(--blue);
+        background: var(--blue);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .skill-tab {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        min-height: 40px;
+        padding: 8px 14px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: #fff;
+        color: #344054;
+        text-align: center;
+        cursor: pointer;
+      }
+
+      .skill-tab:hover {
+        border-color: #9db8ee;
+        background: #fbfdff;
+      }
+
+      .skill-tab[aria-pressed="true"] {
+        border-color: var(--blue);
+        background: var(--blue);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .skill-name {
+        font-weight: 650;
+      }
+
+      .skill-tab[aria-pressed="true"] .skill-name {
+        font-weight: 700;
+      }
+
+      .skill-power {
+        margin-left: 6px;
+        color: var(--muted);
+        font-size: .75rem;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .skill-tab[aria-pressed="true"] .skill-power {
+        color: rgba(255, 255, 255, .85);
+      }
+
+      .selected-skill {
+        margin: 14px 0 0;
+        padding-top: 12px;
+        border-top: 1px solid #e6eaf0;
+        color: #344054;
+        font-size: .88rem;
+      }
+
+      .selected-skill strong {
+        color: var(--blue-dark);
+      }
+
+      .level-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .level-tab {
+        min-width: 58px;
+        min-height: 40px;
+        padding: 8px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: #fff;
+        color: #344054;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .level-tab[aria-pressed="true"] {
+        border-color: var(--blue);
+        background: var(--blue);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .level-tab:disabled {
+        border-color: var(--border);
+        background: var(--input-bg);
+        color: #b6bfcc;
+        cursor: not-allowed;
+      }
+
+      .empty-note {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: .88rem;
+      }
+
+      .skill-damage {
+        margin-top: 10px;
+      }
+
+      .damage-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4px 16px;
+        padding: 8px 0;
+        border-bottom: 1px solid #e6eaf0;
+      }
+
+      .damage-label {
+        color: #344054;
+        font-size: .92rem;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+      }
+
+      .damage-sub {
+        display: block;
+        color: var(--muted);
+        font-size: .78rem;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .damage-value {
+        color: var(--blue-dark);
+        font-size: 1.12rem;
+        font-weight: 800;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .damage-value .damage-hit {
+        display: block;
+        font-size: .9rem;
+        font-weight: 700;
+      }
+
+      .damage-value .damage-total {
+        display: block;
+        margin-top: 2px;
+        font-size: 1rem;
+        font-weight: 800;
+      }
+
+      /* 物理＋魔法の合計行 */
+      .damage-row.is-total {
+        background: var(--blue-soft);
+        margin: 0 -8px;
+        padding-right: 8px;
+        padding-left: 8px;
+        border-radius: 6px;
+      }
+
+      .damage-row.is-total .damage-label {
+        font-weight: 800;
+      }
+
+      .damage-row.is-total .damage-value {
+        font-size: 1.25rem;
+      }
+
+      @media (max-width: 420px) {
+        body {
+          padding-top: 20px;
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .card {
+          padding: 16px 14px;
+        }
+
+        .grid {
+          gap: 11px 8px;
+        }
+
+        input,
+        select {
+          padding-right: 9px;
+          padding-left: 9px;
+        }
+
+        .row {
+          gap: 12px;
+          font-size: .88rem;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>元素騎士 物理ダメージ計算・逆算</h1>
+
+      <section class="card" id="calculator" aria-labelledby="calculator-heading">
+        <h2 id="calculator-heading">① ダメージ計算</h2>
+
+        <div class="grid">
+          <div class="field">
+            <label for="calc-attack">攻撃力</label>
+            <input id="calc-attack" type="number" inputmode="decimal" min="0" step="any" value="10000" />
+          </div>
+          <div class="field">
+            <label for="calc-power">スキル威力（100 = 1倍）</label>
+            <input id="calc-power" type="number" inputmode="decimal" min="0" step="any" value="100" />
+          </div>
+          <div class="field full">
+            <label for="calc-mode">防御常数・属性倍率の入れ方</label>
+            <select id="calc-mode">
+              <option value="combined" selected>合算で入れる</option>
+              <option value="separate">分けて入れる</option>
+            </select>
+          </div>
+
+          <div class="field full conditional" id="combined-fields">
+            <label for="calc-combined">合算値（わからなければ 1）</label>
+            <input id="calc-combined" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+
+          <div class="field conditional" id="defense-field" hidden>
+            <label for="calc-defense">防御常数</label>
+            <input id="calc-defense" type="number" inputmode="decimal" min="0" step="any" value="0" />
+          </div>
+          <div class="field conditional" id="attribute-field" hidden>
+            <label for="calc-attribute">属性倍率（等倍は 1）</label>
+            <input id="calc-attribute" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+        </div>
+
+        <div class="result" id="calc-result" aria-live="polite">—</div>
+        <p class="message" id="calc-message" role="alert"></p>
+
+        <dl class="rows">
+          <div class="row">
+            <dt>攻撃力÷10（切り捨て）</dt>
+            <dd id="calc-attack-part">—</dd>
+          </div>
+          <div class="row">
+            <dt>威力を掛けた値（切り捨て）</dt>
+            <dd id="calc-base">—</dd>
+          </div>
+          <div class="row">
+            <dt id="calc-applied-label">合算値</dt>
+            <dd id="calc-applied">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="reverse-heading">
+        <h2 id="reverse-heading">② 逆算（攻撃力・威力・表示ダメージ → 合算値）</h2>
+
+        <div class="grid">
+          <div class="field">
+            <label for="reverse-attack">攻撃力</label>
+            <input id="reverse-attack" type="number" inputmode="decimal" min="0" step="any" value="10000" />
+          </div>
+          <div class="field">
+            <label for="reverse-power">スキル威力（100 = 1倍）</label>
+            <input id="reverse-power" type="number" inputmode="decimal" min="0" step="any" value="100" />
+          </div>
+          <div class="field full">
+            <label for="reverse-damage">表示ダメージ（非クリティカル・1ヒット）</label>
+            <input id="reverse-damage" type="number" inputmode="decimal" min="0" step="any" value="1000" />
+          </div>
+        </div>
+
+        <p class="message" id="reverse-message" role="alert"></p>
+
+        <dl class="rows">
+          <div class="row">
+            <dt>威力を掛けた値（防御常数を引く前）</dt>
+            <dd id="reverse-base">—</dd>
+          </div>
+          <div class="row">
+            <dt>差（表示ダメージ − 威力を掛けた値）</dt>
+            <dd id="reverse-difference">—</dd>
+          </div>
+          <div class="row">
+            <dt>合算値（表示ダメージ ÷ 威力を掛けた値）</dt>
+            <dd id="reverse-combined">—</dd>
+          </div>
+          <div class="row">
+            <dt>判定</dt>
+            <dd id="reverse-judgement">—</dd>
+          </div>
+        </dl>
+
+        <button class="reflect-button" id="reflect-button" type="button">この合算値を①に入れる</button>
+
+        <p class="note">
+          式：ダメージ = int( [ int( int(攻撃力 ÷ 10) × スキル威力 ÷ 100) − 防御常数 ] × 属性倍率 )。
+          防御常数と属性倍率が分かる場合は、①で分けて入れてください。
+          分からない場合は、防御常数と属性倍率などをまとめた合算値として扱い、威力を掛けた値に合算値を掛けて計算します。
+          合算値は、逆算に使ったスキルと威力が近い場合に使いやすく、威力が大きく違うと外れることがあります（防御常数は引き算のため）。
+          スキルは固定ダメージで乱数がないため、逆算した合算値は切り捨ての分を除いてほぼ正確です。通常攻撃は乱数があるため対象外です。
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="skills-heading">
+        <h2 id="skills-heading">③ 職業・スキルでダメージ計算</h2>
+        <p class="csv-status" id="csv-status">skills.csv を読み込んでいます。</p>
+
+        <div class="grid skill-inputs">
+          <div class="field full">
+            <label for="skill-attack">攻撃力（物理成分）</label>
+            <input id="skill-attack" type="number" inputmode="decimal" min="0" step="any" value="10000" />
+          </div>
+          <div class="field">
+            <label for="skill-intelligence">知力（魔法成分）</label>
+            <input id="skill-intelligence" type="number" inputmode="decimal" min="0" step="any" value="6758" />
+          </div>
+          <div class="field">
+            <label for="skill-magic-attack">魔法攻撃力（魔法成分）</label>
+            <input id="skill-magic-attack" type="number" inputmode="decimal" min="0" step="any" value="20651" />
+          </div>
+
+          <p class="input-group-label">物理成分</p>
+          <div class="field full">
+            <label for="skill-mode">防御常数・属性倍率の入れ方</label>
+            <select id="skill-mode">
+              <option value="combined" selected>合算で入れる</option>
+              <option value="separate">分けて入れる</option>
+            </select>
+          </div>
+
+          <div class="field full conditional" id="skill-combined-fields">
+            <label for="skill-combined">物理の合算値（わからなければ 1）</label>
+            <input id="skill-combined" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+
+          <div class="field conditional" id="skill-defense-field" hidden>
+            <label for="skill-defense">防御常数</label>
+            <input id="skill-defense" type="number" inputmode="decimal" min="0" step="any" value="0" />
+          </div>
+          <div class="field conditional" id="skill-attribute-field" hidden>
+            <label for="skill-attribute">属性倍率（等倍は 1）</label>
+            <input id="skill-attribute" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+
+          <p class="input-group-label">魔法成分</p>
+          <div class="field full">
+            <label for="skill-magic-mode">耐性・防御定数の入れ方</label>
+            <select id="skill-magic-mode">
+              <option value="combined" selected>合算で入れる</option>
+              <option value="separate">分けて入れる</option>
+            </select>
+          </div>
+
+          <div class="field full conditional" id="skill-magic-combined-fields">
+            <label for="skill-magic-combined">魔法の合算値（わからなければ 1）</label>
+            <input id="skill-magic-combined" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+
+          <div class="field conditional" id="skill-magic-defense-field" hidden>
+            <label for="skill-magic-defense">防御定数</label>
+            <input id="skill-magic-defense" type="number" inputmode="decimal" min="0" step="any" value="0" />
+          </div>
+          <div class="field conditional" id="skill-magic-resistance-field" hidden>
+            <label for="skill-magic-resistance">耐性値（等倍は 1）</label>
+            <input id="skill-magic-resistance" type="number" inputmode="decimal" min="0" step="any" value="1" />
+          </div>
+        </div>
+
+        <p class="tabs-label" id="job-tabs-label">職業</p>
+        <div class="job-tabs" id="job-tabs" role="tablist" aria-labelledby="job-tabs-label"></div>
+
+        <p class="tabs-label" id="skill-tabs-label">スキル</p>
+        <div class="skill-tabs" id="skill-tabs" role="group" aria-labelledby="skill-tabs-label"></div>
+        <p class="empty-note" id="skill-empty" hidden>この職業のスキルデータがありません。</p>
+
+        <p class="tabs-label" id="level-tabs-label" style="margin-top: 16px;">レベル</p>
+        <div class="level-tabs" id="level-tabs" role="group" aria-labelledby="level-tabs-label"></div>
+
+        <div class="skill-damage" id="skill-damage" aria-live="polite"></div>
+
+        <p class="selected-skill" id="selected-skill">スキルを選ぶと、ダメージを表示します。</p>
+        <p class="note">
+          skills.csv の列は「職業,スキル名,レベル,威力,条件,条件時威力,追撃条件,追撃威力,魔法威力,条件時魔法威力,追撃魔法威力」です。1行目に見出しを入れ、同じフォルダに置いてください。
+          威力・条件時威力・追撃威力は物理成分、魔法威力・条件時魔法威力・追撃魔法威力は魔法成分です。物理のみのスキルは魔法の3列を空欄にしてください（魔法の列がない従来の8列のCSVでも読めます）。
+          物理＋魔法のスキルは、通常・条件時・追撃それぞれについて物理ダメージ、魔法ダメージ、合計を分けて表示します。
+          1行が1スキル×1レベルです。威力は単発なら数値、多段なら段ごとの威力を「300/350/400」のようにスラッシュ区切りで書いてください（各段のダメージと合計を表示します。魔法威力も同じです）。
+          条件付きは条件時威力（魔法成分は条件時魔法威力）にその条件での威力を書きます（条件の列に「HP50％以下」「隠密時」などと書けばその文言も表示します。条件が空欄でも条件時ダメージは表示します。条件時威力・条件時魔法威力もスラッシュ区切りの多段に対応します）。
+          追撃がある場合は追撃威力（魔法成分は追撃魔法威力）を書いてください（追撃条件を書けばその文言も表示します。追撃条件が空欄でも追撃のダメージと、通常＋追撃の合計を表示します。追撃威力・追撃魔法威力もスラッシュ区切りの多段に対応します）。
+          レベル5で名称が変わるスキルは、レベル4の行の続きにレベル5の行を書いてください。
+          スキル名が空欄の行は、同じ職業の直前のスキル名を引き継ぎます。威力と魔法威力の両方が空欄の行は読み飛ばします。
+          物理成分は③の攻撃力・物理の合算値（または防御常数と属性倍率）で、魔法成分は③の知力・魔法攻撃力・魔法の合算値（または防御定数と耐性値）で計算します。魔法成分の式は（知力＋200）×5×魔法威力÷2500＋（魔法攻撃力＋200）×魔法威力÷2500 です。①と②の入力とは別です。スキルは固定ダメージで乱数なし、通常攻撃は乱数があるため対象外です。
+        </p>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var JOB_ORDER = [
+          "ファイター", "クレリック", "シーフ", "ウィザード", "ガーディアン",
+          "マジックナイト", "ビショップ", "モンク", "アサシン", "ウォーロック",
+          "ドラグバスター", "ドラグランサー", "ドラグセイバー"
+        ];
+
+        // skills.csv と同じ形式（職業,スキル名,レベル,威力,条件,条件時威力,追撃条件,追撃威力,魔法威力,条件時魔法威力,追撃魔法威力）のサンプル
+        // 威力系は段ごとの威力の配列（多段は段ごとに威力が違う例）。魔法系が空なら物理のみ
+        var SAMPLE_ROWS = (function () {
+          var rows = [];
+          function add(job, name, powers, options) {
+            var opts = options || {};
+            powers.forEach(function (power, index) {
+              var level = index + 1;
+              rows.push({
+                job: job,
+                name: level === 5 && opts.level5Name ? opts.level5Name : name,
+                level: level,
+                powers: power,
+                condition: opts.condition || "",
+                conditionPowers: opts.conditionPowers ? opts.conditionPowers[index] : null,
+                followCondition: opts.followCondition || "",
+                followPowers: opts.followPowers ? opts.followPowers[index] : null,
+                magicPowers: opts.magicPowers ? opts.magicPowers[index] : null,
+                conditionMagicPowers: opts.conditionMagicPowers ? opts.conditionMagicPowers[index] : null,
+                followMagicPowers: opts.followMagicPowers ? opts.followMagicPowers[index] : null
+              });
+            });
+          }
+          // 条件時威力と追撃の例（Lv5で名称変更）
+          add("ファイター", "サンプルスキルA",
+            [[100], [140], [180], [220], [300]], {
+              condition: "HP50％以下",
+              conditionPowers: [[150], [210], [270], [330], [450]],
+              followCondition: "追撃発生時",
+              followPowers: [[50], [70], [90], [110], [150]],
+              level5Name: "サンプルスキルA改"
+            });
+          // 段ごとに威力が違う多段の例
+          add("ファイター", "サンプルスキルB",
+            [[60, 70, 80], [80, 90, 100], [100, 115, 130], [120, 140, 160], [160, 185, 210]], {});
+          add("ウィザード", "サンプルスキルC",
+            [[180], [240], [300], [370], [480]], {
+              level5Name: "サンプルスキルC改"
+            });
+          // 多段＋条件時も多段＋追撃の例
+          add("アサシン", "サンプルスキルD",
+            [[150, 180], [200, 240], [250, 300], [310, 370], [400, 480]], {
+              condition: "隠密時",
+              conditionPowers: [[225, 270], [300, 360], [375, 450], [465, 555], [600, 720]],
+              followCondition: "追撃発生時",
+              followPowers: [[80], [110], [140], [170], [220]]
+            });
+          // 物理＋魔法の複合の例（通常・条件時・追撃すべてに魔法成分あり）
+          add("マジックナイト", "サンプルスキルE",
+            [[120], [160], [200], [240], [320]], {
+              condition: "HP50％以下",
+              conditionPowers: [[180], [240], [300], [360], [480]],
+              followCondition: "追撃発生時",
+              followPowers: [[60], [80], [100], [120], [160]],
+              magicPowers: [[150], [200], [250], [300], [400]],
+              conditionMagicPowers: [[225], [300], [375], [450], [600]],
+              followMagicPowers: [[75], [100], [125], [150], [200]],
+              level5Name: "サンプルスキルE改"
+            });
+          return rows;
+        })();
+
+        function byId(id) {
+          return document.getElementById(id);
+        }
+
+        var calcAttack = byId("calc-attack");
+        var calcPower = byId("calc-power");
+        var calcMode = byId("calc-mode");
+        var combinedFields = byId("combined-fields");
+        var defenseField = byId("defense-field");
+        var attributeField = byId("attribute-field");
+        var calcCombined = byId("calc-combined");
+        var calcDefense = byId("calc-defense");
+        var calcAttribute = byId("calc-attribute");
+        var calcResult = byId("calc-result");
+        var calcMessage = byId("calc-message");
+        var calcAttackPart = byId("calc-attack-part");
+        var calcBase = byId("calc-base");
+        var calcAppliedLabel = byId("calc-applied-label");
+        var calcApplied = byId("calc-applied");
+
+        var reverseAttack = byId("reverse-attack");
+        var reversePower = byId("reverse-power");
+        var reverseDamage = byId("reverse-damage");
+        var reverseMessage = byId("reverse-message");
+        var reverseBase = byId("reverse-base");
+        var reverseDifference = byId("reverse-difference");
+        var reverseCombined = byId("reverse-combined");
+        var reverseJudgement = byId("reverse-judgement");
+        var reflectButton = byId("reflect-button");
+
+        var skillAttack = byId("skill-attack");
+        var skillIntelligence = byId("skill-intelligence");
+        var skillMagicAttack = byId("skill-magic-attack");
+        var skillMode = byId("skill-mode");
+        var skillCombinedFields = byId("skill-combined-fields");
+        var skillDefenseField = byId("skill-defense-field");
+        var skillAttributeField = byId("skill-attribute-field");
+        var skillCombined = byId("skill-combined");
+        var skillDefense = byId("skill-defense");
+        var skillAttribute = byId("skill-attribute");
+        var skillMagicMode = byId("skill-magic-mode");
+        var skillMagicCombinedFields = byId("skill-magic-combined-fields");
+        var skillMagicDefenseField = byId("skill-magic-defense-field");
+        var skillMagicResistanceField = byId("skill-magic-resistance-field");
+        var skillMagicCombined = byId("skill-magic-combined");
+        var skillMagicDefense = byId("skill-magic-defense");
+        var skillMagicResistance = byId("skill-magic-resistance");
+
+        var csvStatus = byId("csv-status");
+        var jobTabs = byId("job-tabs");
+        var skillTabs = byId("skill-tabs");
+        var skillEmpty = byId("skill-empty");
+        var levelTabs = byId("level-tabs");
+        var skillDamage = byId("skill-damage");
+        var selectedSkill = byId("selected-skill");
+
+        var currentReverseCombined = null;
+        var groupsByJob = new Map();
+        var selectedJob = "";
+        var selectedGroup = null;
+        var selectedLevel = 5;
+
+        function readNumber(input, options) {
+          var settings = options || {};
+          var raw = String(input.value || "").trim().replace(/,/g, "");
+
+          if (raw === "") {
+            if (Object.prototype.hasOwnProperty.call(settings, "blankValue")) {
+              return settings.blankValue;
+            }
+            return NaN;
+          }
+
+          var value = Number(raw);
+          if (!Number.isFinite(value)) return NaN;
+          if (settings.positive && value <= 0) return NaN;
+          if (!settings.allowNegative && value < 0) return NaN;
+          return value;
+        }
+
+        function formatInteger(value) {
+          return Math.floor(value).toLocaleString("ja-JP");
+        }
+
+        function formatDecimal(value, digits) {
+          return value.toLocaleString("ja-JP", {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits
+          });
+        }
+
+        function formatSignedDecimal(value, digits) {
+          var sign = value > 0 ? "+" : "";
+          return sign + formatDecimal(value, digits);
+        }
+
+        function formatRatio(value) {
+          return value.toFixed(8);
+        }
+
+        function formatTrimmedRatio(value) {
+          return formatRatio(value).replace(/0+$/, "").replace(/\.$/, "");
+        }
+
+        function truncInt(value) {
+          // 浮動小数点の誤差で切り捨てが1ずれないよう、微小値を足してから切り捨てる
+          return Math.trunc(value + 1e-9);
+        }
+
+        // int( int(攻撃力 ÷ 10) × 威力 ÷ 100 )。防御常数を引く前の値
+        function calculateBase(attack, power) {
+          var attackPart = truncInt(attack / 10);
+          return {
+            attackPart: attackPart,
+            base: truncInt(attackPart * power / 100)
+          };
+        }
+
+        function setCalcInvalid(message) {
+          calcResult.textContent = "—";
+          calcAttackPart.textContent = "—";
+          calcBase.textContent = "—";
+          calcApplied.textContent = "—";
+          calcMessage.textContent = message;
+        }
+
+        function updateCalculator() {
+          var separate = calcMode.value === "separate";
+          combinedFields.hidden = separate;
+          defenseField.hidden = !separate;
+          attributeField.hidden = !separate;
+
+          var attack = readNumber(calcAttack);
+          var power = readNumber(calcPower, { positive: true });
+
+          if (!Number.isFinite(attack) || !Number.isFinite(power)) {
+            calcAppliedLabel.textContent = separate ? "防御常数・属性倍率" : "合算値";
+            setCalcInvalid("攻撃力・スキル威力を入力してください。");
+            return;
+          }
+
+          var parts = calculateBase(attack, power);
+          var damage;
+
+          calcAttackPart.textContent = parts.attackPart.toLocaleString("ja-JP");
+          calcBase.textContent = parts.base.toLocaleString("ja-JP");
+
+          if (separate) {
+            var defense = readNumber(calcDefense, { blankValue: 0 });
+            var attribute = readNumber(calcAttribute, { blankValue: 1 });
+
+            calcAppliedLabel.textContent = "防御常数・属性倍率";
+            if (!Number.isFinite(defense) || !Number.isFinite(attribute)) {
+              calcResult.textContent = "—";
+              calcApplied.textContent = "—";
+              calcMessage.textContent = "防御常数と属性倍率は0以上で入力してください。";
+              return;
+            }
+
+            damage = truncInt(Math.max(0, parts.base - defense) * attribute);
+            calcApplied.textContent = "−" + formatDecimal(defense, 2).replace(/\.00$/, "") + " × " + attribute;
+          } else {
+            var combined = readNumber(calcCombined, { blankValue: 1 });
+
+            calcAppliedLabel.textContent = "合算値";
+            if (!Number.isFinite(combined)) {
+              calcResult.textContent = "—";
+              calcApplied.textContent = "—";
+              calcMessage.textContent = "合算値は0以上で入力してください。";
+              return;
+            }
+
+            damage = truncInt(parts.base * combined);
+            calcApplied.textContent = "×" + formatTrimmedRatio(combined);
+          }
+
+          calcMessage.textContent = "";
+          calcResult.textContent = formatInteger(damage);
+        }
+
+        function setReverseInvalid(message) {
+          currentReverseCombined = null;
+          reverseBase.textContent = "—";
+          reverseDifference.textContent = "—";
+          reverseCombined.textContent = "—";
+          reverseJudgement.textContent = "—";
+          reverseMessage.textContent = message;
+          reflectButton.disabled = true;
+        }
+
+        function updateReverse() {
+          var attack = readNumber(reverseAttack);
+          var power = readNumber(reversePower, { positive: true });
+          var displayedDamage = readNumber(reverseDamage);
+
+          if (
+            !Number.isFinite(attack) ||
+            !Number.isFinite(power) ||
+            !Number.isFinite(displayedDamage)
+          ) {
+            setReverseInvalid("攻撃力・スキル威力・表示ダメージを入力してください。");
+            return;
+          }
+
+          var parts = calculateBase(attack, power);
+          if (!(parts.base > 0)) {
+            setReverseInvalid("威力を掛けた値が0のため逆算できません。");
+            return;
+          }
+
+          var combined = displayedDamage / parts.base;
+          currentReverseCombined = combined;
+
+          reverseMessage.textContent = "";
+          reverseBase.textContent = parts.base.toLocaleString("ja-JP");
+          reverseDifference.textContent =
+            formatSignedDecimal(displayedDamage - parts.base, 2).replace(/\.00$/, "");
+          reverseCombined.textContent = formatRatio(combined);
+
+          if (combined > 1) {
+            reverseJudgement.textContent = "増加あり（弱点・補正など）";
+          } else if (combined < 1) {
+            reverseJudgement.textContent = "軽減あり（防御常数・属性など）";
+          } else {
+            reverseJudgement.textContent = "等倍相当";
+          }
+
+          reflectButton.disabled = false;
+        }
+
+        function parseCsv(text) {
+          var rows = [];
+          var row = [];
+          var field = "";
+          var quoted = false;
+          var source = String(text || "").replace(/^\uFEFF/, "");
+
+          for (var i = 0; i < source.length; i += 1) {
+            var character = source[i];
+            var next = source[i + 1];
+
+            if (quoted) {
+              if (character === '"' && next === '"') {
+                field += '"';
+                i += 1;
+              } else if (character === '"') {
+                quoted = false;
+              } else {
+                field += character;
+              }
+            } else if (character === '"') {
+              quoted = true;
+            } else if (character === ",") {
+              row.push(field);
+              field = "";
+            } else if (character === "\n") {
+              row.push(field);
+              rows.push(row);
+              row = [];
+              field = "";
+            } else if (character !== "\r") {
+              field += character;
+            }
+          }
+
+          if (field !== "" || row.length > 0) {
+            row.push(field);
+            rows.push(row);
+          }
+
+          return rows.filter(function (csvRow) {
+            return csvRow.some(function (cell) {
+              return String(cell).trim() !== "";
+            });
+          });
+        }
+
+        // 威力欄を段ごとの威力の配列にする。単発は数値、多段は「300/350/400」
+        function parsePowers(text) {
+          var source = String(text || "").trim();
+          if (source === "") return null;
+          var parts = source.split(/[\/／]/);
+          var powers = [];
+          for (var i = 0; i < parts.length; i += 1) {
+            var part = parts[i].trim().replace(/,/g, "");
+            if (part === "") return null;
+            var value = Number(part);
+            if (!Number.isFinite(value) || value <= 0) return null;
+            powers.push(value);
+          }
+          return powers.length ? powers : null;
+        }
+
+        function skillsFromCsv(text) {
+          var rows = parseCsv(text);
+          if (rows.length < 2) return [];
+
+          var headers = rows[0].map(function (header) {
+            return String(header).trim();
+          });
+          var index = {
+            job: headers.indexOf("職業"),
+            name: headers.indexOf("スキル名"),
+            level: headers.indexOf("レベル"),
+            power: headers.indexOf("威力"),
+            condition: headers.indexOf("条件"),
+            conditionPower: headers.indexOf("条件時威力"),
+            followCondition: headers.indexOf("追撃条件"),
+            followPower: headers.indexOf("追撃威力"),
+            // 魔法成分の3列。従来の8列CSVでは見つからず -1 になり、物理のみとして読む
+            magicPower: headers.indexOf("魔法威力"),
+            conditionMagicPower: headers.indexOf("条件時魔法威力"),
+            followMagicPower: headers.indexOf("追撃魔法威力")
+          };
+          if (index.job < 0 || index.name < 0 || index.power < 0) {
+            index = {
+              job: 0, name: 1, level: 2, power: 3,
+              condition: 4, conditionPower: 5, followCondition: 6, followPower: 7,
+              magicPower: 8, conditionMagicPower: 9, followMagicPower: 10
+            };
+          }
+
+          function cell(csvRow, i) {
+            return i >= 0 ? String(csvRow[i] || "").trim() : "";
+          }
+
+          var skills = [];
+          var lastNameByJob = new Map();
+          rows.slice(1).forEach(function (csvRow) {
+            var job = cell(csvRow, index.job);
+            if (!job) return;
+
+            var levelText = cell(csvRow, index.level);
+            var level = levelText === "" ? 1 : Number(levelText);
+            if (!Number.isInteger(level) || level < 1 || level > 5) return;
+
+            // Lv2〜4などでスキル名が空欄の行は、同じ職業の直前のスキル名を引き継ぐ。
+            // Lv5に別の名前が書かれている場合は名称変更として保持し、後段で同じスキルにまとめる。
+            var explicitName = cell(csvRow, index.name);
+            var name = explicitName;
+            if (explicitName) {
+              lastNameByJob.set(job, explicitName);
+            } else if (level > 1) {
+              name = lastNameByJob.get(job) || "";
+            }
+            if (!name) return;
+
+            // 物理威力と魔法威力の両方が空欄の行は、未入力として読み飛ばす
+            var powers = parsePowers(cell(csvRow, index.power));
+            var magicPowers = parsePowers(cell(csvRow, index.magicPower));
+            if (!powers && !magicPowers) return;
+
+            var condition = cell(csvRow, index.condition);
+            var conditionPowers = parsePowers(cell(csvRow, index.conditionPower));
+            var conditionMagicPowers = parsePowers(cell(csvRow, index.conditionMagicPower));
+            var followCondition = cell(csvRow, index.followCondition);
+            var followPowers = parsePowers(cell(csvRow, index.followPower));
+            var followMagicPowers = parsePowers(cell(csvRow, index.followMagicPower));
+
+            skills.push({
+              job: job,
+              name: name,
+              level: level,
+              powers: powers,
+              // 条件時威力（物理・魔法どちらか）が入っていれば、条件が空欄でも条件時ダメージを表示する
+              condition: (conditionPowers || conditionMagicPowers) ? condition : "",
+              conditionPowers: conditionPowers,
+              // 追撃威力（物理・魔法どちらか）が入っていれば、追撃条件が空欄でも追撃を表示する
+              followCondition: (followPowers || followMagicPowers) ? followCondition : "",
+              followPowers: followPowers,
+              magicPowers: magicPowers,
+              conditionMagicPowers: conditionMagicPowers,
+              followMagicPowers: followMagicPowers
+            });
+          });
+
+          return skills;
+        }
+
+        // 行を職業→スキル→レベルにまとめる。
+        // レベル5は名称が変わることがあるため、同じ名前のスキルがなければ
+        // 直前に出てきたレベル5未登録のスキルの続きとして扱う。
+        function groupSkills(rows) {
+          var byJob = new Map();
+          JOB_ORDER.forEach(function (job) { byJob.set(job, []); });
+
+          rows.forEach(function (row) {
+            if (!byJob.has(row.job)) byJob.set(row.job, []);
+            var groups = byJob.get(row.job);
+
+            function findByName(name) {
+              for (var i = 0; i < groups.length; i += 1) {
+                var group = groups[i];
+                if (group.baseName === name) return group;
+                var level5 = group.levels.get(5);
+                if (level5 && level5.name === name) return group;
+              }
+              return null;
+            }
+
+            var group = findByName(row.name);
+            if (!group && row.level === 5) {
+              for (var j = groups.length - 1; j >= 0; j -= 1) {
+                var candidate = groups[j];
+                if (!candidate.levels.has(5)) { group = candidate; break; }
+              }
+            }
+            if (!group) {
+              group = { job: row.job, baseName: row.name, levels: new Map() };
+              groups.push(group);
+            }
+
+            group.levels.set(row.level, {
+              name: row.name,
+              entry: {
+                name: row.name,
+                level: row.level,
+                powers: row.powers,
+                condition: row.condition,
+                conditionPowers: row.conditionPowers,
+                followCondition: row.followCondition,
+                followPowers: row.followPowers,
+                magicPowers: row.magicPowers || null,
+                conditionMagicPowers: row.conditionMagicPowers || null,
+                followMagicPowers: row.followMagicPowers || null
+              }
+            });
+          });
+
+          return byJob;
+        }
+
+        function groupDisplayName(group) {
+          for (var level = 1; level <= 4; level += 1) {
+            if (group.levels.has(level)) return group.levels.get(level).name;
+          }
+          return group.baseName;
+        }
+
+        function groupLevel5Name(group) {
+          var level5 = group.levels.get(5);
+          if (!level5) return "";
+          var name = level5.name;
+          return name && name !== groupDisplayName(group) ? name : "";
+        }
+
+        function groupHasCondition(group) {
+          var found = false;
+          group.levels.forEach(function (levelData) {
+            var entry = levelData.entry;
+            if (entry.conditionPowers || entry.conditionMagicPowers) found = true;
+          });
+          return found;
+        }
+
+        function groupHasFollow(group) {
+          var found = false;
+          group.levels.forEach(function (levelData) {
+            var entry = levelData.entry;
+            if (entry.followPowers || entry.followMagicPowers) found = true;
+          });
+          return found;
+        }
+
+        function groupHasMagic(group) {
+          var found = false;
+          group.levels.forEach(function (levelData) {
+            var entry = levelData.entry;
+            if (entry.magicPowers || entry.conditionMagicPowers || entry.followMagicPowers) found = true;
+          });
+          return found;
+        }
+
+        function groupMaxHits(group) {
+          var max = 1;
+          group.levels.forEach(function (levelData) {
+            var entry = levelData.entry;
+            [entry.powers, entry.conditionPowers, entry.magicPowers, entry.conditionMagicPowers]
+              .forEach(function (powers) {
+                if (powers) max = Math.max(max, powers.length);
+              });
+          });
+          return max;
+        }
+
+        function availableLevels(group) {
+          return group ? Array.from(group.levels.keys()).sort() : [];
+        }
+
+        function adjustSelectedLevel() {
+          var levels = availableLevels(selectedGroup);
+          if (!levels.length) return;
+          if (levels.indexOf(selectedLevel) < 0) {
+            selectedLevel = levels[levels.length - 1];
+          }
+        }
+
+        function updateSkillModeFields() {
+          var separate = skillMode.value === "separate";
+          skillCombinedFields.hidden = separate;
+          skillDefenseField.hidden = !separate;
+          skillAttributeField.hidden = !separate;
+
+          var magicSeparate = skillMagicMode.value === "separate";
+          skillMagicCombinedFields.hidden = magicSeparate;
+          skillMagicDefenseField.hidden = !magicSeparate;
+          skillMagicResistanceField.hidden = !magicSeparate;
+        }
+
+        // ③専用の入力で物理成分1ヒット分のダメージを計算する。入力が不正なら null
+        function physicalDamagePerHit(power) {
+          var attack = readNumber(skillAttack);
+          if (!Number.isFinite(attack)) return null;
+
+          var base = calculateBase(attack, power).base;
+          if (skillMode.value === "separate") {
+            var defense = readNumber(skillDefense, { blankValue: 0 });
+            var attribute = readNumber(skillAttribute, { blankValue: 1 });
+            if (!Number.isFinite(defense) || !Number.isFinite(attribute)) return null;
+            return truncInt(Math.max(0, base - defense) * attribute);
+          }
+          var combined = readNumber(skillCombined, { blankValue: 1 });
+          if (!Number.isFinite(combined)) return null;
+          return truncInt(base * combined);
+        }
+
+        // 魔法成分1ヒット分。式は魔法版と同じ:
+        // (知力+200)×5×威力÷2500 + (魔法攻撃力+200)×威力÷2500
+        // 分けて入れる場合は (素ダメージ−防御定数)×耐性値、合算の場合は素ダメージ×魔法の合算値
+        function magicDamagePerHit(power) {
+          var intelligence = readNumber(skillIntelligence);
+          var magicAttack = readNumber(skillMagicAttack);
+          if (!Number.isFinite(intelligence) || !Number.isFinite(magicAttack)) return null;
+
+          var base = (intelligence + 200) * 5 * power / 2500
+            + (magicAttack + 200) * power / 2500;
+          if (skillMagicMode.value === "separate") {
+            var defense = readNumber(skillMagicDefense, { blankValue: 0 });
+            var resistance = readNumber(skillMagicResistance, { blankValue: 1 });
+            if (!Number.isFinite(defense) || !Number.isFinite(resistance)) return null;
+            return Math.max(0, base - defense) * resistance;
+          }
+          var combined = readNumber(skillMagicCombined, { blankValue: 1 });
+          if (!Number.isFinite(combined)) return null;
+          return base * combined;
+        }
+
+        function formatPowers(powers) {
+          return powers.map(function (power) {
+            return power.toLocaleString("ja-JP");
+          }).join("/");
+        }
+
+        // 段ごとのダメージ（切り捨て）と合計。kind は "physical" か "magic"。
+        // 威力がない成分や③の入力が不正な場合は null
+        function damageForPowers(powers, kind) {
+          if (!powers) return null;
+          var perHitDamage = kind === "magic" ? magicDamagePerHit : physicalDamagePerHit;
+          var hits = [];
+          var total = 0;
+          for (var i = 0; i < powers.length; i += 1) {
+            var perHit = perHitDamage(powers[i]);
+            if (perHit === null) return null;
+            var floored = Math.floor(perHit + 1e-9);
+            hits.push(floored);
+            total += floored;
+          }
+          return { hits: hits, total: total };
+        }
+
+        // 物理成分と魔法成分をまとめた1区分（通常／条件時／追撃）のダメージ。
+        // 成分がない側は null、入力が不正な側も null になり、その場合 total も null
+        function componentDamage(physicalPowers, magicPowers) {
+          var physical = damageForPowers(physicalPowers, "physical");
+          var magic = damageForPowers(magicPowers, "magic");
+          var total = null;
+          if ((!physicalPowers || physical) && (!magicPowers || magic)
+              && (physical || magic)) {
+            total = (physical ? physical.total : 0) + (magic ? magic.total : 0);
+          }
+          return {
+            physicalPowers: physicalPowers,
+            magicPowers: magicPowers,
+            physical: physical,
+            magic: magic,
+            total: total
+          };
+        }
+
+        function appendDamageRow(labelText, subText, damage, rowClass) {
+          var row = document.createElement("div");
+          row.className = "damage-row" + (rowClass ? " " + rowClass : "");
+
+          var label = document.createElement("span");
+          label.className = "damage-label";
+          label.textContent = labelText;
+          if (subText) {
+            var sub = document.createElement("span");
+            sub.className = "damage-sub";
+            sub.textContent = subText;
+            label.appendChild(sub);
+          }
+
+          var value = document.createElement("span");
+          value.className = "damage-value";
+          if (damage === null) {
+            value.textContent = "—";
+          } else if (damage.hits.length > 1) {
+            damage.hits.forEach(function (hit, index) {
+              var hitLine = document.createElement("span");
+              hitLine.className = "damage-hit";
+              hitLine.textContent = (index + 1) + "段目 " + hit.toLocaleString("ja-JP");
+              value.appendChild(hitLine);
+            });
+            var total = document.createElement("span");
+            total.className = "damage-total";
+            total.textContent = "合計 " + damage.total.toLocaleString("ja-JP");
+            value.appendChild(total);
+          } else {
+            value.textContent = damage.total.toLocaleString("ja-JP");
+          }
+
+          row.appendChild(label);
+          row.appendChild(value);
+          skillDamage.appendChild(row);
+        }
+
+        function powersSubText(powers, kindLabel) {
+          return (kindLabel || "威力") + " " + formatPowers(powers) +
+            (powers.length > 1 ? "・" + powers.length + "段" : "");
+        }
+
+        // 1区分（通常／条件時／追撃）を表示する。
+        // 物理＋魔法なら物理・魔法・合計の3行、片方だけなら従来どおり1行
+        function appendComponentRows(labelText, nameLevel, component) {
+          if (component.physicalPowers && component.magicPowers) {
+            appendDamageRow(
+              labelText + "・物理（" + nameLevel + "）",
+              powersSubText(component.physicalPowers, "物理威力"),
+              component.physical
+            );
+            appendDamageRow(
+              labelText + "・魔法（" + nameLevel + "）",
+              powersSubText(component.magicPowers, "魔法威力"),
+              component.magic
+            );
+            appendDamageRow(
+              labelText + " 合計（物理＋魔法）",
+              null,
+              component.total === null ? null : { hits: [component.total], total: component.total },
+              "is-total"
+            );
+          } else if (component.magicPowers) {
+            appendDamageRow(
+              labelText + "（" + nameLevel + "）",
+              powersSubText(component.magicPowers, "魔法威力"),
+              component.magic
+            );
+          } else {
+            appendDamageRow(
+              labelText + "（" + nameLevel + "）",
+              powersSubText(component.physicalPowers),
+              component.physical
+            );
+          }
+        }
+
+        function renderSkillDamage() {
+          skillDamage.textContent = "";
+          if (!selectedGroup) return;
+
+          var levelData = selectedGroup.levels.get(selectedLevel);
+          if (!levelData) {
+            var none = document.createElement("p");
+            none.className = "empty-note";
+            none.textContent = "Lv" + selectedLevel + " のデータがありません。";
+            skillDamage.appendChild(none);
+            return;
+          }
+
+          var entry = levelData.entry;
+          var nameLevel = entry.name + " Lv" + entry.level;
+
+          var normal = componentDamage(entry.powers, entry.magicPowers);
+          appendComponentRows("通常", nameLevel, normal);
+
+          var conditionLabel = entry.condition || "条件時";
+          var conditional = null;
+          if (entry.conditionPowers || entry.conditionMagicPowers) {
+            conditional = componentDamage(entry.conditionPowers, entry.conditionMagicPowers);
+            appendComponentRows(conditionLabel, nameLevel, conditional);
+          }
+
+          if (entry.followPowers || entry.followMagicPowers) {
+            var follow = componentDamage(entry.followPowers, entry.followMagicPowers);
+            appendComponentRows(
+              entry.followCondition ? "追撃：" + entry.followCondition : "追撃",
+              nameLevel,
+              follow
+            );
+            appendDamageRow(
+              "通常＋追撃 合計",
+              null,
+              normal.total !== null && follow.total !== null
+                ? { hits: [normal.total + follow.total], total: normal.total + follow.total }
+                : null,
+              "is-total"
+            );
+            if (conditional) {
+              appendDamageRow(
+                conditionLabel + "＋追撃 合計",
+                null,
+                conditional.total !== null && follow.total !== null
+                  ? { hits: [conditional.total + follow.total], total: conditional.total + follow.total }
+                  : null,
+                "is-total"
+              );
+            }
+          }
+
+          if (normal.total === null) {
+            var hint = document.createElement("p");
+            hint.className = "empty-note";
+            hint.textContent = entry.magicPowers
+              ? "③の攻撃力・知力・魔法攻撃力を入力するとダメージを表示します。"
+              : "③の攻撃力を入力するとダメージを表示します。";
+            skillDamage.appendChild(hint);
+          }
+        }
+
+        // 選択中のスキル表示だけを更新する。①と②の入力には書き込まない
+        function updateSelectedSkillText() {
+          var levelData = selectedGroup ? selectedGroup.levels.get(selectedLevel) : null;
+          if (!levelData) {
+            selectedSkill.textContent = "スキルを選ぶと、ダメージを表示します。";
+            return;
+          }
+          var entry = levelData.entry;
+          selectedSkill.textContent = "";
+          var strong = document.createElement("strong");
+          var powerText = [];
+          if (entry.powers) powerText.push("威力 " + formatPowers(entry.powers));
+          if (entry.magicPowers) powerText.push("魔法威力 " + formatPowers(entry.magicPowers));
+          strong.textContent = selectedGroup.job + " / " + entry.name + " Lv" + entry.level +
+            "（" + powerText.join("・") + "）";
+          selectedSkill.appendChild(strong);
+        }
+
+        // 横スライドの中で、選択中タブが見える位置まで寄せる
+        function ensureTabVisible(container, button) {
+          if (!button) return;
+          var left = container.scrollLeft;
+          var right = left + container.clientWidth;
+          var buttonLeft = button.offsetLeft;
+          var buttonRight = buttonLeft + button.offsetWidth;
+          if (buttonLeft < left) {
+            container.scrollLeft = Math.max(0, buttonLeft - 4);
+          } else if (buttonRight > right) {
+            container.scrollLeft = buttonRight - container.clientWidth + 4;
+          }
+        }
+
+        function renderSkills(options) {
+          var opts = options || {};
+          // 再描画で横スライドの位置が先頭に戻らないよう保持する
+          var jobScroll = jobTabs.scrollLeft;
+          var skillScroll = opts.resetSkillScroll ? 0 : skillTabs.scrollLeft;
+          var selectedJobButton = null;
+          var selectedSkillButton = null;
+
+          jobTabs.textContent = "";
+          skillTabs.textContent = "";
+          levelTabs.textContent = "";
+
+          groupsByJob.forEach(function (_groups, job) {
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "job-tab";
+            button.textContent = job;
+            button.setAttribute("role", "tab");
+            button.setAttribute("aria-selected", job === selectedJob ? "true" : "false");
+            if (job === selectedJob) selectedJobButton = button;
+            button.addEventListener("click", function () {
+              selectedJob = job;
+              var groups = groupsByJob.get(job) || [];
+              selectedGroup = groups[0] || null;
+              adjustSelectedLevel();
+              renderSkills({ resetSkillScroll: true });
+            });
+            jobTabs.appendChild(button);
+          });
+
+          var currentGroups = groupsByJob.get(selectedJob) || [];
+          skillEmpty.hidden = currentGroups.length > 0;
+
+          currentGroups.forEach(function (group) {
+            var button = document.createElement("button");
+            var name = document.createElement("span");
+            var sub = document.createElement("span");
+
+            button.type = "button";
+            button.className = "skill-tab";
+            button.setAttribute("aria-pressed", group === selectedGroup ? "true" : "false");
+            if (group === selectedGroup) selectedSkillButton = button;
+            name.className = "skill-name";
+            name.textContent = groupDisplayName(group);
+            sub.className = "skill-power";
+            var notes = [];
+            var level5Name = groupLevel5Name(group);
+            if (level5Name) notes.push("Lv5：" + level5Name);
+            if (groupHasMagic(group)) notes.push("物理＋魔法");
+            if (groupMaxHits(group) > 1) notes.push(groupMaxHits(group) + "段");
+            if (groupHasCondition(group)) notes.push("条件付きあり");
+            if (groupHasFollow(group)) notes.push("追撃あり");
+            sub.textContent = notes.join("・");
+            button.appendChild(name);
+            if (notes.length) button.appendChild(sub);
+
+            button.addEventListener("click", function () {
+              selectedGroup = group;
+              adjustSelectedLevel();
+              renderSkills();
+            });
+
+            skillTabs.appendChild(button);
+          });
+
+          for (var level = 1; level <= 5; level += 1) {
+            (function (lv) {
+              var button = document.createElement("button");
+              button.type = "button";
+              button.className = "level-tab";
+              button.textContent = "Lv" + lv;
+              button.setAttribute("aria-pressed", lv === selectedLevel ? "true" : "false");
+              button.disabled = !selectedGroup || !selectedGroup.levels.has(lv);
+              button.addEventListener("click", function () {
+                selectedLevel = lv;
+                renderSkills();
+              });
+              levelTabs.appendChild(button);
+            })(level);
+          }
+
+          jobTabs.scrollLeft = jobScroll;
+          skillTabs.scrollLeft = skillScroll;
+          ensureTabVisible(jobTabs, selectedJobButton);
+          ensureTabVisible(skillTabs, selectedSkillButton);
+
+          updateSelectedSkillText();
+          renderSkillDamage();
+        }
+
+        function useSkills(rows, status) {
+          groupsByJob = groupSkills(rows);
+          selectedJob = "";
+          groupsByJob.forEach(function (groups, job) {
+            if (!selectedJob && groups.length) selectedJob = job;
+          });
+          if (!selectedJob) selectedJob = JOB_ORDER[0];
+          var groups = groupsByJob.get(selectedJob) || [];
+          selectedGroup = groups[0] || null;
+          selectedLevel = 5;
+          adjustSelectedLevel();
+          csvStatus.textContent = status;
+          renderSkills();
+        }
+
+        function loadSkills() {
+          if (!window.fetch) {
+            useSkills(SAMPLE_ROWS, "skills.csv を読めなかったため、サンプルデータを表示しています。");
+            return;
+          }
+
+          fetch("skills.csv", { cache: "no-cache" })
+            .then(function (response) {
+              if (!response.ok) throw new Error("skills.csv not found");
+              return response.text();
+            })
+            .then(function (text) {
+              var skills = skillsFromCsv(text);
+              if (!skills.length) throw new Error("skills.csv has no valid rows");
+              useSkills(skills, "skills.csv を読み込みました。");
+            })
+            .catch(function () {
+              useSkills(SAMPLE_ROWS, "skills.csv を読めなかったため、サンプルデータを表示しています。");
+            });
+        }
+
+        [
+          calcAttack,
+          calcPower,
+          calcCombined,
+          calcDefense,
+          calcAttribute
+        ].forEach(function (input) {
+          input.addEventListener("input", updateCalculator);
+        });
+        calcMode.addEventListener("change", updateCalculator);
+
+        [
+          skillAttack,
+          skillIntelligence,
+          skillMagicAttack,
+          skillCombined,
+          skillDefense,
+          skillAttribute,
+          skillMagicCombined,
+          skillMagicDefense,
+          skillMagicResistance
+        ].forEach(function (input) {
+          input.addEventListener("input", renderSkillDamage);
+        });
+        [skillMode, skillMagicMode].forEach(function (select) {
+          select.addEventListener("change", function () {
+            updateSkillModeFields();
+            renderSkillDamage();
+          });
+        });
+
+        [
+          reverseAttack,
+          reversePower,
+          reverseDamage
+        ].forEach(function (input) {
+          input.addEventListener("input", updateReverse);
+        });
+
+        reflectButton.addEventListener("click", function () {
+          if (currentReverseCombined === null) return;
+          calcMode.value = "combined";
+          // 切り捨てでダメージが1ずれないよう、合算値は丸めずにそのまま入れる
+          calcCombined.value = String(currentReverseCombined);
+          updateCalculator();
+          byId("calculator").scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        updateCalculator();
+        updateReverse();
+        updateSkillModeFields();
+        loadSkills();
+      })();
+    </script>
+  </body>
+</html>
